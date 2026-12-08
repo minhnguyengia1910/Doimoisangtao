@@ -50,5 +50,7 @@ export function createApp() {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const port=Number(process.env.PORT||3001);const server=createApp();
   server.on('error',e=>{console.error('Không khởi động được backend:',e.message);process.exitCode=1;});
-  server.listen(port,'127.0.0.1',()=>console.log(`Backend + bản build: http://127.0.0.1:${port}`));
+  server.listen(port, '0.0.0.0', () => {
+  console.log(`Backend chạy tại cổng ${port}`);
+  });
 }
