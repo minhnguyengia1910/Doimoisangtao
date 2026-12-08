@@ -1,0 +1,14 @@
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createApp} from '../src/server.mjs';
+let server,base;
+before(async()=>{server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${server.address().port}`;});
+after(async()=>{await new Promise(r=>server.close(r));});
+async function call(path,method='GET',data,session='test-session-001'){const res=await fetch(base+'/api'+path,{method,headers:{'Content-Type':'application/json','X-Demo-Session':session},body:data===undefined?undefined:JSON.stringify(data)});return {status:res.status,data:await res.json()};}
+test('Giá cuối mặc định 118.000đ và voucher được tính lại ở server',async()=>{assert.equal((await call('/quote','POST',{})).data.total,118000);assert.equal((await call('/quote','POST',{shopVoucher:false,platformVoucher:false})).data.total,143000);assert.equal((await call('/quote','POST',{quantity:2})).data.total,247000);});
+test('Từ chối số lượng âm và trạng thái voucher không đúng kiểu',async()=>{assert.equal((await call('/quote','POST',{quantity:-1})).status,400);assert.equal((await call('/quote','POST',{shopVoucher:'true'})).status,400);assert.equal((await call('/cart','POST',{quantity:100})).status,400);});
+test('Giỏ hàng cách ly giữa hai phiên và reset chỉ ảnh hưởng phiên hiện tại',async()=>{await call('/cart','POST',{quantity:2},'test-session-A');assert.equal((await call('/cart','GET',undefined,'test-session-A')).data.quantity,2);assert.equal((await call('/cart','GET',undefined,'test-session-B')).data.quantity,0);await call('/session','DELETE',undefined,'test-session-A');assert.equal((await call('/cart','GET',undefined,'test-session-A')).data.quantity,0);});
+test('Bộ lọc đánh giá trả đúng loại và từ chối bộ lọc lạ',async()=>{const r=await call('/reviews?filter=photo');assert.ok(r.data.items.every(x=>x.hasPhoto));assert.ok((await call('/reviews?filter=match')).data.items.every(x=>x.matchesDescription));assert.equal((await call('/reviews?filter=invalid')).status,400);});
+test('Backend tính tổng đơn thử thay vì tin tổng tiền do client gửi',async()=>{const r=await call('/orders','POST',{total:1});assert.equal(r.status,201);assert.equal(r.data.quote.total,118000);assert.equal(r.data.demo,true);});
+test('Hoàn trả phải có lý do hợp lệ và ảnh minh họa',async()=>{assert.equal((await call('/returns','POST',{reason:'Hàng không đúng mô tả'})).status,400);assert.equal((await call('/returns','POST',{reason:'Lý do lạ',demoAttachment:true})).status,400);const r=await call('/returns','POST',{reason:'Hàng không đúng mô tả',demoAttachment:true});assert.equal(r.status,201);assert.equal(r.data.status,'pending-demo');});
+test('JSON sai và API không tồn tại có phản hồi rõ ràng',async()=>{const r=await fetch(base+'/api/quote',{method:'POST',body:'{bad'});assert.equal(r.status,400);assert.equal((await call('/missing')).status,404);});
